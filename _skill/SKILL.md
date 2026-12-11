@@ -2,17 +2,32 @@
 
 维护 `档案/公众号存档`：拉后台 → 抓文章 → 刷新数据 → 推 GitHub 根部（仓库只放存档）。
 
-## 更新流程
+## 更新流程（每次同步必须按顺序执行，不可跳步）
 
 ```bash
 cd 档案/公众号存档
-python3 _skill/scripts/wxmp-list.py          # 后台全量列表（持久登录，失效才扫码）
-python3 _skill/scripts/wxmp-fetch.py URL...   # 抓新文章（自动修复排版、过滤转载）
-python3 _skill/scripts/update-data.py         # 数据看板（md + png，唯一出口）
-bash    _skill/scripts/push-archive.sh "说明"  # 镜像存档树到远端根目录
+
+# 第一步：必须重新拉取后台列表，禁止使用缓存的 articles.json
+python3 _skill/scripts/wxmp-list.py
+
+# 第二步：用第一步的 articles.json 对比本地，找出新文章再抓取
+python3 _skill/scripts/wxmp-fetch.py URL...
+
+# 第三步：刷新数据看板
+python3 _skill/scripts/update-data.py
+
+# 第四步：推送到 GitHub
+bash _skill/scripts/push-archive.sh "说明"
 ```
 
 换机器先 `bash _skill/setup.sh install` 自检依赖。
+
+## ⚠️ 血的教训（2026-11-26）
+
+**每次同步必须先跑 `wxmp-list.py`，严禁跳过直接用缓存的 `articles.json`。**
+
+跳过这步会导致漏抓最新文章——缓存里的列表是上次同步时的快照，
+期间发布的新文章完全不在里面。正确做法是每次都重新登录后台拉取全量列表。
 
 ## 核心功能（2026-11 新增）
 
@@ -22,6 +37,7 @@ bash    _skill/scripts/push-archive.sh "说明"  # 镜像存档树到远端根�
 
 ## 不可违背的规则
 
+- **先拉列表再抓文章**：每次同步第一步必须跑 `wxmp-list.py` 拉最新后台列表，严禁直接用缓存的 `articles.json` 对比。跳过这步会漏抓新文章。
 - **原创优先**：只存档 24帧 原创内容（放映、路演、组讯、回顾等），跳过转载（影展征片、电影资讯）
 - **排版修复**：所有文章入库前必须经过 `fix_formatting()` 处理，合并被 `<span>` 拆散的行
 - **多图文**：`appmsg_info` 是数组，必须遍历；只取第一条会漏档。翻页遇空页要重试。
