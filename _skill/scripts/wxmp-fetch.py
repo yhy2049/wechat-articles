@@ -74,6 +74,23 @@ JS_LAYOUT = r"""() => {
   const NOISE = ['pic_blank.gif','video_player_tmpl','blank.gif','qrcode','wx_qrcode'];
   const skip = u => !u || u.indexOf('http') !== 0 || NOISE.some(n => u.indexOf(n) >= 0);
   const items = [];
+  // 横滑卡片组（片单墙）：容器里一排子元素横向排开，整体宽远超正文。
+  // 按 y 排序会把 6 张卡片的文字串成一行（导演：A导演：B…），必须按列分块。
+  const decks = [];
+  root.querySelectorAll('section,div').forEach(e => {
+    const kids = [...e.children];
+    if (kids.length < 3) return;
+    const rs = kids.map(k => k.getBoundingClientRect());
+    const ws = rs.map(r => Math.round(r.width));
+    const ls = rs.map(r => Math.round(r.left));
+    if (Math.max(...ls) < root.getBoundingClientRect().right + 60) return;
+    if (new Set(ws).size > 2 || Math.min(...ws) < 120) return;
+    decks.push({
+      top: Math.min(...rs.map(r => r.top)) + window.scrollY,
+      bottom: Math.max(...rs.map(r => r.bottom)) + window.scrollY,
+      cols: rs.map((r, i) => ({x: r.left, w: r.width, i}))
+    });
+  });
   const hrefOf = el => {
     try { const a = el.closest('a'); const h = a && a.getAttribute('href'); 
           return h && h.indexOf('http') === 0 ? h.split('#')[0] : ''; } catch (e) { return ''; }
@@ -139,7 +156,28 @@ JS_LAYOUT = r"""() => {
     if (skip(u)) return;
     items.push({k:'i', y: tail++, h: 300, x: 0, s: u.split('#')[0]});
   });
-  items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  // 落在卡片组里的条目：d = 第几组，p = 第几列
+  // 只认最外层那个组（卡片里还套着小的横向容器，别让内层覆盖外层）
+  items.forEach(it => {
+    for (let di = 0; di < decks.length; di++) {
+      const k = decks[di];
+      if (it.y + 2 < k.top || it.y > k.bottom + 2) continue;
+      const last = k.cols[k.cols.length - 1];
+      if (it.x > last.x + last.w + 20) continue;
+      let p = 0;
+      k.cols.forEach(c => { if (it.x + 8 >= c.x) p = c.i; });
+      it.d = di; it.p = p; it.cr = k.cols[p].x + k.cols[p].w;
+      break;
+    }
+  });
+  const key = it => it.d === undefined
+    ? [it.y, -1, it.y, it.x]
+    : [decks[it.d].top, it.p, it.y, it.x];
+  items.sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    for (let i = 0; i < 4; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+    return 0;
+  });
   return {right: root.getBoundingClientRect().right, items};
 }"""
 
@@ -180,8 +218,22 @@ def _join_inline(parts):
 
 def build_md(items, title="", right=0):
     """几何条目 → Markdown（段落空行分隔；手动换行保留，自动折行拼回一行）"""
-    lines, cur = [], None
+    col_right = {}
     for it in items:
+        if it.get("d") is not None:
+            kk = (it["d"], it.get("p"))
+            col_right[kk] = max(col_right.get(kk, 0), it.get("x2", 0))
+    lines, cur, prev_pk = [], None, None
+    for it in items:
+        # 横滑卡片组：换到另一张卡片就断行，卡片之间插分隔线
+        pk = (it.get("d"), it.get("p"))
+        if cur is not None and prev_pk is not None and pk != prev_pk \
+                and (pk[0] is not None or prev_pk[0] is not None):
+            lines.append(cur)
+            cur = None
+            if pk[0] is not None and pk[0] == prev_pk[0]:
+                lines.append({"k": "sep"})
+        prev_pk = pk
         if it["k"] == "i":
             if cur:
                 lines.append(cur)
@@ -197,6 +249,7 @@ def build_md(items, title="", right=0):
         if cur:
             lines.append(cur)
         cur = {"k": "t", "y": it["y"], "h": it["h"], "x2": it.get("x2", 0),
+               "d": it.get("d"), "p": it.get("p"), "cr": it.get("cr"),
                "parts": [(it.get("x", 0), it.get("x2", 0), it["s"], it.get("b", False), it.get("u", ""))]}
     if cur:
         lines.append(cur)
@@ -211,6 +264,13 @@ def build_md(items, title="", right=0):
     # 行 → 段落
     blocks, buf, prev = [], [], None
     for ln in lines:
+        if ln["k"] == "sep":
+            if buf:
+                blocks.append("\n".join(buf))
+                buf = []
+            blocks.append("---")
+            prev = None
+            continue
         if ln["k"] == "i":
             if buf:
                 blocks.append("\n".join(buf))
@@ -225,8 +285,13 @@ def build_md(items, title="", right=0):
         if prev is not None and ln["y"] - (prev["y"] + prev["h"]) > 0.45 * prev["h"]:
             blocks.append("\n".join(buf))
             buf = []
-        # 上一行顶到右边界 = 自动折行，直接续上；否则是作者手动换行
-        wrapped = bool(right) and prev is not None and prev.get("x2", 0) >= right - 0.75 * prev["h"]
+        # 上一行顶到右边界 = 自动折行，直接续上；否则是作者手动换行。
+        # 卡片组里的 x 坐标远超正文宽度，右边界判据无意义，一律按手动换行处理。
+        # 卡片内的折行判断用「本列内容的实际右边缘」，不是页面宽度
+        key_ = (prev.get("d"), prev.get("p")) if prev else None
+        ref = col_right.get(key_) or right
+        wrapped = (bool(ref) and prev is not None
+                   and prev.get("x2", 0) >= ref - 0.75 * prev["h"])
         if buf and wrapped:
             buf[-1] = buf[-1] + ln["text"]
         else:
