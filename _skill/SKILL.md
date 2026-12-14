@@ -43,12 +43,65 @@ bash _skill/scripts/push-archive.sh "说明"
 
 另外：同一视觉行内两个片段水平相接（上段右缘 ≈ 下段左缘）说明本来就连着，不能补空格——否则英文单词会被拆成 `in dependen t`。
 
+## 全量重抓（改引擎之后必须做）
+
+改完 `JS_LAYOUT` / `build_md` 只测一两篇不够——排版 bug 是**逐篇不同**的，
+必须全量重抓再对账。脚本模式（放 scratch，不进仓库）：
+
+```python
+BATCH = 6
+for i in range(0, len(links), BATCH):
+    chunk = links[i:i+BATCH]
+    r = subprocess.run([sys.executable, FETCH, "--force"] + chunk,
+                       capture_output=True, text=True)
+    ok, bad = r.stdout.count("✅"), r.stdout.count("❌")
+    if ok == 0:                        # 整批没动 = 进程崩了，重试一次
+        r = subprocess.run([sys.executable, FETCH, "--force"] + chunk,
+                           capture_output=True, text=True)
+        ok, bad = r.stdout.count("✅"), r.stdout.count("❌")
+    if ok + bad < len(chunk):          # 有篇被转载过滤跳过，会静默少一篇
+        print("⚠️ 本批未全覆盖")
+```
+
+343 篇 ≈ 45 分钟。**必须把 stderr 和「整批 0 成功」当失败处理**——
+第一批就吃过亏：末尾 47 篇进程静默崩了，脚本还打印「失败 0 条」。
+
+重抓后对账（这一步不能省）：
+
+1. 正文长度：新旧对比，`![](...)`、`[![](..)](..)`、链接文字都要先归一化再比，否则全是假阳性
+2. 配图数：少 1~2 张通常是 `wx.qlogo.cn` 头像 / qrcode 噪声，属正常
+3. 结构：单行 > 600 字 = 段落没切开；短行占比 > 35% = 被切碎了
+4. 覆盖率：后台列表 343 条 URL 是否都能在存档里找到文件
+
+## 重复副本清理
+
+历史原因会出现同 URL 两个文件名（旧名带 `amp`、日期是活动日、标题缺字）。
+按 URL 建索引，同一 URL 有多份时保留 mtime 最新的那份，其余删除（git 留底）。
+2026-12 一次清掉 32 篇。
+
+## 推送：只能用 push-archive.sh
+
+```bash
+bash _skill/scripts/push-archive.sh "提交说明"
+```
+
+⚠️ **绝不能 `git push origin main`**。本地是 Obsidian vault（根目录还有 `草稿箱/`、`人物/` 等），
+GitHub 仓库根目录却只放存档内容。直接 `git push` 会把 vault 结构和远端拉成两条互不相干的历史，
+之后 `push-archive.sh` 也救不回来（它会以 `origin/main` 为父提交重建存档树）。
+
+## 已知限制
+
+- **多列表格会被压成一行**：片单表这类多列排布，几何引擎按 y 排序会把几列文字串成一段
+  （如《附近的消逝》片单）。全库约 9 篇受影响。要修得先做列检测（同一 y 带内按 x 间隙分列）。
+- **公众号已删的文章抓不到**：页面返回「未知错误」，保留旧版存档，不重试。
+
 ## 不可违背的规则
 
 - **先拉列表再抓文章**：每次同步第一步必须跑 `wxmp-list.py` 拉最新后台列表，严禁直接用缓存的 `articles.json` 对比。跳过这步会漏抓新文章。
 - **日期 = 发布时间，不是活动日期**：文件名前缀必须是后台真实发布日（`publish_info.create_time`，二次发布条目用 `sent_info.time`，`wxmp-list.py` 已解析）。标题里的「12.20」「本周六」是活动日期，绝不能拿来当发布日期，也绝不用 `--date` 猜。页面取不到日期时 `wxmp-fetch.py` 会自动回查 `articles.json`，查不到就报错停下，不许臆造。
 - **原创优先**：只存档 24帧 原创内容（放映、路演、组讯、回顾等），跳过转载（影展征片、电影资讯）
 - **排版**：所有文章必须走 `JS_LAYOUT` + `build_md()` 的几何还原，段落/换行/加粗都要跟原推文一致；不许用「按长度合并」之类的启发式
+- **链接不能丢**：往期推荐卡片是「图 + 文字，图包在 `<a>` 里」，要输出 `[![](图)](原文链接)`；作者手动加的行内链接保留文字与地址
 - **多图文**：`appmsg_info` 是数组，必须遍历；只取第一条会漏档。翻页遇空页要重试。
 - **贴图（`item_show_type=8`）**：首图即封面，不写 `cover_image`；普通文章写封面。
 - **图片**：同一文章按 mmbiz 图片 ID 去重（微信 DOM 会重复节点）；只存微信外链，不本地镜像。
@@ -58,11 +111,14 @@ bash _skill/scripts/push-archive.sh "说明"
 
 ## 转载检测关键词
 
-以下关键词会触发转载过滤（在 `wxmp-fetch.py` 的 `REPOST_KEYWORDS` 中配置）：
+在 `wxmp-fetch.py` 里分两档：
 
-- 通用：`转载`、`转发`、`转自`、`来源：`、`via`
-- 已知影展：`HiShorts`、`NOWHERE`、`阿凡达`
-- 征片类：`征片`、`报名`、`投稿`
+- `REPOST_KEYWORDS`（命中即跳过）：`转载`、`转发`、`转自`、`来源：`、`via`、`HiShorts`、`NOWHERE`、`阿凡达`
+- `CALL_KEYWORDS`（征片/招募类，**只有标题里没有 `24帧`/`观影团`/`放映`/`路演` 才算转载**）：`征片`、`投稿`、`招募`
+
+⚠️ **`报名` 绝不能进关键词表**。24帧 自己的「正式报名｜FIRST主动放映…」是核心内容，
+2026-12 那版关键词把它误杀了，导致 3 篇报名推文一直没进存档。判断「是不是别家的征片」，
+靠的是标题里有没有 24帧 自己的标记，不是靠「报名」这个词。
 
 ## 文件
 
