@@ -57,7 +57,10 @@ def parse_entry(entry):
         return []
     appmsgs = info.get("appmsg_info") or []
     pinfo = info.get("publish_info") or {}
-    ts = pinfo.get("create_time") or 0
+    sent = info.get("sent_info") or {}
+    # 时间：首次发布在 publish_info.create_time；二次/补发条目该字段为 null，
+    # 真实时间只在 sent_info.time（实测 2026-12：贴图类全是这种情况）
+    ts = pinfo.get("create_time") or sent.get("time") or 0
     out = []
     for a in appmsgs:
         link = (a.get("content_url") or "").replace("\\/", "/")

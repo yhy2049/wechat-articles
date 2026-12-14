@@ -20,7 +20,7 @@
      文章类完全不出这个变量（页面里的 0/5 是 JS 常量表或比较语句）。
   7. 短链页面 document.title 为空，标题必须从 og:title meta 取。
 """
-import argparse, os, re, sys, time
+import argparse, json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 ARCH = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 存档根目录
@@ -249,6 +249,25 @@ def fix_formatting(md_body):
     result = re.sub(r'\n{3,}', '\n\n', result)
     return result
 
+def lookup_date(url):
+    """按链接从 articles.json（wxmp-list.py 产物）回查真实发布日期
+
+    贴图类文章页面里没有发布时间，API 的 publish_info.create_time 也可能为 0，
+    但 wxmp-list.py 已从 sent_info.time 取到真实时间。优先用它，别猜。
+    """
+    p = os.path.expanduser("~/Library/Caches/wxmp/articles.json")
+    if not os.path.exists(p):
+        return ""
+    try:
+        arts = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return ""
+    for a in arts:
+        if a.get("link") == url and a.get("date"):
+            return a["date"]
+    return ""
+
+
 def safe_title(t):
     return "".join(c for c in re.sub(r"\s+", "", t or "") if c not in BAD_CHARS)
 
@@ -330,7 +349,9 @@ def main():
                 print(f"❌ 无标题 {url[:64]}")
                 continue
             if not date:
-                print(f"❌ 无日期 {title[:32]}（用 --date YYYY-MM-DD 指定）")
+                date = lookup_date(url)
+            if not date:
+                print(f"❌ 无日期 {title[:32]}（先跑 wxmp-list.py 拉列表，再抓；别按标题猜日期）")
                 continue
 
             outdir = os.path.join(ARCH, date[:4])
