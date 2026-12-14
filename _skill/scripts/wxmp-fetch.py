@@ -33,8 +33,11 @@ BAD_CHARS = set('「」『』【】《》〈〉（）()[]·—–―…、，。
 REPOST_KEYWORDS = [
     "转载", "转发", "转自", "来源：", "via",
     "HiShorts", "NOWHERE", "阿凡达",  # 已知的转载影展/资讯
-    "征片", "报名", "投稿"  # 其他影展征片
 ]
+# 影展征片类：只有标题里没有 24帧 自己的标记才算转载。
+# 「报名」不能进关键词——24帧 自己的「正式报名」是核心内容，曾被整批误杀。
+CALL_KEYWORDS = ["征片", "投稿", "招募"]
+OWN_MARKERS = ["24帧", "24 帧", "观影团", "放映", "路演"]
 
 # 取标题 / 发布时间 / 内容类型。时间有三处可能藏身，逐一试
 JS_META = r"""() => {
@@ -61,86 +64,211 @@ JS_META = r"""() => {
 }"""
 
 # DOM → Markdown。标题降级不超出 6 级，轮播图追加在末尾
-JS_TO_MD = r"""() => {
+# 按渲染几何还原排版：微信正文是一堆 <section>/<span> 套娃，
+# 纯 DOM 结构判断不了「这是同一段还是两段」，但屏幕上看得出来。
+# 取每个文本节点/图片的 y 坐标：同一视觉行（y 差 ≤ 0.35 行高）合并，
+# 相邻行垂直间距 > 0.75 行高 = 换段，否则 = 段内换行（<br>）。
+JS_LAYOUT = r"""() => {
   const root = document.getElementById('js_content');
-  if (!root) return '';
-  const NOISE = ['pic_blank.gif', 'video_player_tmpl', 'blank.gif', 'qrcode', 'wx_qrcode'];
+  if (!root) return [];
+  const NOISE = ['pic_blank.gif','video_player_tmpl','blank.gif','qrcode','wx_qrcode'];
   const skip = u => !u || u.indexOf('http') !== 0 || NOISE.some(n => u.indexOf(n) >= 0);
-  const imgTag = u => '![](' + u.split('#')[0] + ')';
-  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-  const out = [];
-
-  function inline(el) {
-    let s = '';
-    for (const n of el.childNodes) {
-      if (n.nodeType === 3) { s += n.textContent; continue; }
-      if (n.nodeType !== 1) continue;
-      const tag = n.tagName.toLowerCase();
-      if (tag === 'br') { s += '\n'; continue; }
-      if (tag === 'img') {
-        const u = n.getAttribute('data-src') || n.getAttribute('src') || '';
-        if (!skip(u)) s += imgTag(u) + '\n';
-        continue;
-      }
-      if (tag === 'a') {
-        const href = n.getAttribute('href') || '';
-        const t = clean(inline(n));
-        if (!href || href === '#') { s += t; continue; }
-        s += t ? '[' + t + '](' + href + ')' : '';
-        continue;
-      }
-      if (tag === 'strong' || tag === 'b') { s += '**' + inline(n) + '**'; continue; }
-      if (tag === 'em' || tag === 'i') { s += '*' + inline(n) + '*'; continue; }
-      if (tag === 'code') { s += '`' + n.textContent + '`'; continue; }
-      s += inline(n);
+  const items = [];
+  const hrefOf = el => {
+    try { const a = el.closest('a'); const h = a && a.getAttribute('href'); 
+          return h && h.indexOf('http') === 0 ? h.split('#')[0] : ''; } catch (e) { return ''; }
+  };
+  const boldOf = el => {
+    try { return parseInt(getComputedStyle(el).fontWeight, 10) >= 600; } catch (e) { return false; }
+  };
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    const raw = n.textContent || '';
+    if (!raw.trim()) continue;
+    const par = n.parentElement;
+    if (!par) continue;
+    const b = boldOf(par);
+    let lh = 20;
+    try { lh = parseFloat(getComputedStyle(par).lineHeight) || 20; } catch (e) {}
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    const whole = r.getBoundingClientRect();
+    if (!whole.height || !whole.width) continue;
+    // 单行文本节点：整段作为一个片段
+    if (whole.height <= lh * 1.6) {
+      items.push({k:'t', y: whole.top + window.scrollY, h: lh, x: whole.left,
+                  x2: whole.right, s: raw.replace(/\s+/g, ' '), b, u: hrefOf(par)});
+      continue;
     }
-    return s;
+    // 跨行文本节点：按块测量并二分细分到单行为止。
+    // （逐字测量在这类嵌套里会返回 0 尺寸，整段静默丢失，别用。）
+    const emit = (start, end) => {
+      const rg = document.createRange();
+      rg.setStart(n, start); rg.setEnd(n, end);
+      const box = rg.getBoundingClientRect();
+      if (!box.height || !box.width) return;
+      items.push({k:'t', y: box.top + window.scrollY, h: lh, x: box.left, x2: box.right,
+                  s: raw.slice(start, end).replace(/\s+/g, ' '), b, u: hrefOf(par)});
+    };
+    const split = (start, end) => {
+      if (end <= start) return;
+      const rg = document.createRange();
+      rg.setStart(n, start); rg.setEnd(n, end);
+      const box = rg.getBoundingClientRect();
+      if (!box.height || !box.width) return;
+      if (box.height <= lh * 1.6 || end - start === 1) { emit(start, end); return; }
+      const mid = Math.floor((start + end) / 2);
+      split(start, mid); split(mid, end);
+    };
+    split(0, raw.length);
   }
-
-  function block(el) {
-    for (const n of el.childNodes) {
-      if (n.nodeType === 3) {
-        const t = clean(n.textContent);
-        if (t) out.push(t);
-        continue;
-      }
-      if (n.nodeType !== 1) continue;
-      const tag = n.tagName.toLowerCase();
-      if (tag === 'script' || tag === 'style' || tag === 'svg') continue;
-      if (tag === 'img') {
-        const u = n.getAttribute('data-src') || n.getAttribute('src') || '';
-        if (!skip(u)) out.push(imgTag(u));
-        continue;
-      }
-      if (/^h[1-6]$/.test(tag)) {
-        const t = clean(inline(n));
-        if (t) out.push('#'.repeat(+tag[1]) + ' ' + t);
-        continue;
-      }
-      if (tag === 'p' || tag === 'blockquote') {
-        const t = clean(inline(n));
-        if (t) out.push((tag === 'blockquote' ? '> ' : '') + t);
-        continue;
-      }
-      if (tag === 'ul' || tag === 'ol') {
-        for (const li of n.querySelectorAll(':scope > li')) {
-          const t = clean(inline(li));
-          if (t) out.push('- ' + t);
-        }
-        continue;
-      }
-      block(n);   // section / div / span 继续下钻
-    }
-  }
-
-  block(root);
-  // 图片轮播 #img_swiper 在 #js_content 之外，单独取
+  root.querySelectorAll('img').forEach(img => {
+    const u = img.getAttribute('data-src') || img.getAttribute('src') || '';
+    if (skip(u)) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect.height) return;
+    items.push({k:'i', y: rect.top + window.scrollY, h: rect.height, x: rect.left,
+                s: u.split('#')[0], u: hrefOf(img)});
+  });
+  // 贴图类文章的配图在 #img_swiper 轮播里，不在 #js_content 内。
+  // 轮播图在页面顶部叠着渲染，按 y 排会跑到正文前面，统一排到最后。
+  let tail = 1e9;
   document.querySelectorAll('[class*="swiper_item"][data-src]').forEach(d => {
     const u = d.getAttribute('data-src');
-    if (!skip(u)) out.push(imgTag(u));
+    if (skip(u)) return;
+    items.push({k:'i', y: tail++, h: 300, x: 0, s: u.split('#')[0]});
   });
-  return out.join('\n\n');
+  items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  return {right: root.getBoundingClientRect().right, items};
 }"""
+
+CJK = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
+# 微信页脚「四川，12月10日」：模板装饰，发布日期另有来源，一律删
+FOOTER_RE = re.compile(r"^[^，,]{1,8}[，,]\s*\d{1,2}月\d{1,2}日[，,]?$")
+
+
+def _join_inline(parts):
+    """同一视觉行内的片段按 x 排序拼成一行
+
+    片段水平方向相接（上段右缘 ≈ 下段左缘）= 本来就是连续的，直接拼；
+    中间有空隙（真的空格/标点）才按中西文规则补空格。
+    """
+    out, prev_x2 = "", None
+    for part in sorted(parts, key=lambda p: p[0]):
+        x, x2, s, bold = part[0], part[1], part[2], part[3]
+        if not s:
+            continue
+        sep = ""
+        if out:
+            contiguous = prev_x2 is not None and x - prev_x2 <= 3.0
+            if not contiguous:
+                sep = "" if (CJK.search(out[-1]) or CJK.search(s[0])) else " "
+        piece = s
+        if bold and piece.strip():
+            lead = " " if piece[:1].isspace() else ""
+            tail = " " if piece[-1:].isspace() else ""
+            piece = lead + "**" + piece.strip() + "**" + tail
+        out += sep + piece
+        prev_x2 = x2
+    out = re.sub(r"\*\*\s*\*\*", "", out)
+    if out.count("**") % 2:          # 加粗标记不成对就整体去掉，别留半截
+        out = out.replace("**", "")
+    # 话题标签挤在一起时补空格：#复仇者联盟#漫威 → #复仇者联盟 #漫威
+    return re.sub(r"(?<=[^\s#])#", " #", out)
+
+
+def build_md(items, title="", right=0):
+    """几何条目 → Markdown（段落空行分隔；手动换行保留，自动折行拼回一行）"""
+    lines, cur = [], None
+    for it in items:
+        if it["k"] == "i":
+            if cur:
+                lines.append(cur)
+                cur = None
+            lines.append({"k": "i", "y": it["y"], "h": it["h"], "url": it["s"],
+                          "link": it.get("u", "")})
+            continue
+        if cur and abs(it["y"] - cur["y"]) <= max(3.0, 0.35 * cur["h"]):
+            cur["parts"].append((it.get("x", 0), it.get("x2", 0), it["s"], it.get("b", False), it.get("u", "")))
+            cur["h"] = max(cur["h"], it["h"])
+            cur["x2"] = max(cur.get("x2", 0), it.get("x2", 0))
+            continue
+        if cur:
+            lines.append(cur)
+        cur = {"k": "t", "y": it["y"], "h": it["h"], "x2": it.get("x2", 0),
+               "parts": [(it.get("x", 0), it.get("x2", 0), it["s"], it.get("b", False), it.get("u", ""))]}
+    if cur:
+        lines.append(cur)
+    for ln in lines:
+        if ln["k"] == "t":
+            ln["text"] = _join_inline(ln["parts"])
+            # 整行就是一个 <a>（往期推荐卡片那种）：补回链接，别丢跳转
+            ps = ln["parts"]
+            if len(ps) == 1 and ps[0][4] and len(ln["text"]) <= 80 and "**" not in ln["text"]:
+                ln["text"] = "[" + ln["text"].strip() + "](" + ps[0][4] + ")"
+
+    # 行 → 段落
+    blocks, buf, prev = [], [], None
+    for ln in lines:
+        if ln["k"] == "i":
+            if buf:
+                blocks.append("\n".join(buf))
+                buf = []
+            if ln.get("link"):
+                # 图包在 <a> 里（往期推荐卡片）：保住跳转，输出可点击的图
+                blocks.append("[![](" + ln["url"] + ")](" + ln["link"] + ")")
+            else:
+                blocks.append("![](" + ln["url"] + ")")
+            prev = None
+            continue
+        if prev is not None and ln["y"] - (prev["y"] + prev["h"]) > 0.45 * prev["h"]:
+            blocks.append("\n".join(buf))
+            buf = []
+        # 上一行顶到右边界 = 自动折行，直接续上；否则是作者手动换行
+        wrapped = bool(right) and prev is not None and prev.get("x2", 0) >= right - 0.75 * prev["h"]
+        if buf and wrapped:
+            buf[-1] = buf[-1] + ln["text"]
+        else:
+            buf.append(ln["text"])
+        prev = ln
+    if buf:
+        blocks.append("\n".join(buf))
+
+    # 去页脚模板行
+    cleaned = []
+    for b in blocks:
+        keep = [l for l in b.split("\n") if not FOOTER_RE.match(l.strip())]
+        b = "\n".join(keep).strip()
+        if b:
+            cleaned.append(b)
+    blocks = cleaned
+
+    # 章节小标题（微信里是加粗的「01｜xxx」，字体大小和正文一样，只能靠模式认）
+    out_blocks = []
+    for b in blocks:
+        if "\n" not in b and re.match(r"^\d{1,2}\s*[｜|]", b.replace("**", "")):
+            out_blocks.append("## " + b.replace("**", "").strip())
+        else:
+            out_blocks.append(b)
+    blocks = out_blocks
+
+    # 正文里重复的标题行去掉（首个文本块里）
+    if title:
+        for i, b in enumerate(blocks[:3]):
+            if b.startswith("!["):
+                continue
+            head = b.split("\n")
+            if _norm_title(head[0]) == _norm_title(title):
+                head = head[1:]
+                b = "\n".join(head).strip()
+                if b:
+                    blocks[i] = b
+                else:
+                    blocks.pop(i)
+            break
+
+    return "\n\n".join(blocks)
 
 
 def fetch(pg, url):
@@ -150,10 +278,23 @@ def fetch(pg, url):
         pg.wait_for_selector("#js_content", timeout=20000)
     except Exception:
         pass
-    for _ in range(4):          # 滚动触发懒加载
-        pg.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        time.sleep(0.4)
-    time.sleep(1.3)
+    # 分段滚到底再滚一遍：正文长图/折叠段是懒加载的，
+    # 一次滚到底就测量几何，后半截还没排版，会整段漏掉。
+    for _ in range(3):
+        pg.evaluate("""() => {
+          const H = window.innerHeight;
+          for (let y = 0; y < document.body.scrollHeight; y += H * 1.2) window.scrollTo(0, y);
+          window.scrollTo(0, document.body.scrollHeight);
+        }""")
+        time.sleep(0.6)
+    time.sleep(1.6)
+    # 微信给正文用了 content-visibility:auto，屏幕外段落根本不排版，
+    # 几何测量会拿到 0 尺寸 → 整段漏掉。测量前强制展开全部内容。
+    try:
+        pg.add_style_tag(content="*{content-visibility:visible!important;contain:none!important}")
+        time.sleep(0.8)
+    except Exception:
+        pass
     h = pg.content()
     bad = [k for k in BLOCKED if k in h]
     if bad:
@@ -174,6 +315,9 @@ def is_repost(title, content=""):
     for keyword in REPOST_KEYWORDS:
         if keyword in title:
             return True
+    # 影展征片：24帧 自己办的不算转载
+    if any(k in title for k in CALL_KEYWORDS) and not any(m in title for m in OWN_MARKERS):
+        return True
 
     # 检查内容前 200 字符
     if content:
@@ -182,72 +326,6 @@ def is_repost(title, content=""):
             return True
 
     return False
-
-def fix_formatting(md_body):
-    """修复微信文章排版
-
-    微信 HTML 里常用 <span> 包裹每个字/词做样式，转换成 Markdown 时
-    会被当成独立段落。这个函数合并连续的短行成完整段落。
-    """
-    def is_block_element(line):
-        """判断是否是块级元素"""
-        stripped = line.strip()
-        if not stripped:
-            return False
-        if stripped.startswith('!['):
-            return True
-        if stripped.startswith('#'):
-            return True
-        if stripped.startswith('>'):
-            return True
-        if stripped.startswith('- ') or stripped.startswith('* ') or re.match(r'^\d+\.', stripped):
-            return True
-        if stripped in ['---', '***', '___']:
-            return True
-        return False
-
-    lines = md_body.split('\n')
-    fixed = []
-    text_buffer = []
-
-    def flush_buffer():
-        if text_buffer:
-            merged = ''.join(text_buffer)
-            fixed.append(merged)
-            text_buffer.clear()
-
-    for line in lines:
-        stripped = line.strip()
-
-        # 块级元素
-        if is_block_element(line):
-            flush_buffer()
-            fixed.append(line)
-            continue
-
-        # 空行
-        if not stripped:
-            # 如果下一个非空行是长行，flush buffer
-            if text_buffer:
-                # 简化处理：遇到空行就 flush
-                flush_buffer()
-            continue
-
-        # 文本行
-        if len(stripped) >= 50:
-            # 长行：单独成段
-            flush_buffer()
-            fixed.append(stripped)
-        else:
-            # 短行：加入 buffer
-            text_buffer.append(stripped)
-
-    flush_buffer()
-
-    # 清理多余空行
-    result = '\n'.join(fixed)
-    result = re.sub(r'\n{3,}', '\n\n', result)
-    return result
 
 def lookup_date(url):
     """按链接从 articles.json（wxmp-list.py 产物）回查真实发布日期
@@ -307,6 +385,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("urls", nargs="+")
     ap.add_argument("--date", help="YYYY-MM-DD，页面提取不到时间时用")
+    ap.add_argument("--force", action="store_true", help="同名文件已存在时直接覆盖（重抓修排版用）")
     a = ap.parse_args()
 
     ok = 0
@@ -333,11 +412,10 @@ def main():
             if not re.match(r"\d{4}-\d{2}-\d{2}", date):
                 date = date[:10] if len(date) >= 10 else ""
 
-            md_body = pg.evaluate(JS_TO_MD)
+            lay = pg.evaluate(JS_LAYOUT) or {"items": [], "right": 0}
+            md_body = build_md(lay.get("items") or [], title, lay.get("right") or 0)
             md_body = strip_dup_h1(md_body, title)
             md_body = dedupe_images(md_body)
-            # 修复排版：合并被 <span> 拆散的行
-            md_body = fix_formatting(md_body)
             n_img = len(re.findall(r"!\[\]\(https?://", md_body))
 
             # 检测转载内容
@@ -358,8 +436,11 @@ def main():
             os.makedirs(outdir, exist_ok=True)
             fp = os.path.join(outdir, f"{date}-{safe_title(title)}.md")
             if os.path.exists(fp):
-                print(f"  ⚠ 已存在，改名追加序号：{os.path.basename(fp)}")
-                fp = fp.replace(".md", f"-{int(time.time()) % 100000}.md")
+                if a.force:
+                    print(f"  ↻ 覆盖已有：{os.path.basename(fp)}")
+                else:
+                    print(f"  ⚠ 已存在，改名追加序号：{os.path.basename(fp)}")
+                    fp = fp.replace(".md", f"-{int(time.time()) % 100000}.md")
 
             kind = "贴图" if meta.get("type") == "8" else "文章"
             with open(fp, "w", encoding="utf-8") as f:
