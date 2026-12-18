@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import hashlib
 import subprocess
 import sys
 import time
@@ -26,6 +27,22 @@ ARTICLES = os.path.expanduser("~/Library/Caches/wxmp/articles.json")
 YEAR_DIRS = ["2022", "2023", "2024", "2025", "2026"]
 LINK_RE = re.compile(r"https://mp\.weixin\.qq\.com/s/[A-Za-z0-9_-]+")
 PUNCT = "。！？；：，、」』）…—!?;:,.)】》"
+
+
+ENGINE = os.path.join(SCRIPTS, "wxmp-fetch.py")
+ENGINE_HASH = os.path.join(ARCH, "_skill", ".engine-hash")
+
+
+def engine_changed():
+    """排版引擎改过没有？改过才值得全量重抓，否则只抓新增。"""
+    h = hashlib.sha1(open(ENGINE, "rb").read()).hexdigest()
+    old = open(ENGINE_HASH).read().strip() if os.path.exists(ENGINE_HASH) else ""
+    return h, old != h
+
+
+def stamp_engine(h):
+    with open(ENGINE_HASH, "w") as f:
+        f.write(h)
 
 
 # ---------- 基础工具 ----------
@@ -204,6 +221,9 @@ def main():
 
     idx = archive_index()
     print(f"存档 {sum(len(v) for v in idx.values())} 篇（{len(idx)} 个唯一链接）")
+    eh, changed_engine = engine_changed()
+    if changed_engine:
+        print("  ⚠ 排版引擎有改动：历史文章可能还是旧排版，需要时跑 --refetch-all")
 
     if a.verify_only:
         step("校验")
@@ -263,6 +283,8 @@ def main():
     elif a.no_push:
         print("  --no-push：未推送")
 
+    if not a.dry_run:
+        stamp_engine(eh)
     print(f"\n总耗时 {(time.time() - t0) / 60:.1f} 分钟")
     return 0 if not (drop or imgs) else 2
 

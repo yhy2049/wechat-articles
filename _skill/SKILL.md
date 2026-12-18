@@ -2,22 +2,37 @@
 
 维护 `档案/公众号存档`：拉后台 → 抓文章 → 刷新数据 → 推 GitHub 根部（仓库只放存档）。
 
-## 更新流程（每次同步必须按顺序执行，不可跳步）
+## 更新流程：一条命令（默认只抓新增）
 
 ```bash
 cd 档案/公众号存档
+python3 _skill/scripts/sync.py          # 拉列表 → 抓新增 → 看板 → 校验 → 提交 → 推送
+```
 
-# 第一步：必须重新拉取后台列表，禁止使用缓存的 articles.json
-python3 _skill/scripts/wxmp-list.py
+实测：**1 分钟**跑完（列表 30s + 抓 0~5 篇 + 看板 10s + 推送 20s）。
+以前手搓一遍是 45 分钟，差别全在「全量重抓」和手工核对上——现在这两个都是按需的。
 
-# 第二步：用第一步的 articles.json 对比本地，找出新文章再抓取
-python3 _skill/scripts/wxmp-fetch.py URL...
+常用开关：
 
-# 第三步：刷新数据看板
-python3 _skill/scripts/update-data.py
+| 参数 | 用途 |
+|---|---|
+| `--dry-run` | 只报告新增几篇，不抓不推 |
+| `--no-push` | 做到本地提交为止 |
+| `--verify-only` | 不联网，只跑全库校验（6 秒） |
+| `--refetch-all` | 全量重抓（**只在排版引擎改过时用**，40 分钟） |
+| `--no-list` | 用缓存的 articles.json（断网/赶时间） |
 
-# 第四步：推送到 GitHub
-bash _skill/scripts/push-archive.sh "说明"
+`sync.py` 会记录 `_skill/.engine-hash`：`wxmp-fetch.py` 一改就提示「历史文章可能还是旧排版」，
+改过引擎才值得全量重抓。**平时千万别 --refetch-all**——345 篇重抓 40 分钟，
+而实际每次只新增几篇。
+
+手工分步（排查问题时才用）：
+
+```bash
+python3 _skill/scripts/wxmp-list.py            # 后台列表（需登录，30s）
+python3 _skill/scripts/wxmp-fetch.py URL...    # 抓指定文章
+python3 _skill/scripts/update-data.py          # 看板
+bash _skill/scripts/push-archive.sh "说明"      # 推送
 ```
 
 换机器先 `bash _skill/setup.sh install` 自检依赖。
