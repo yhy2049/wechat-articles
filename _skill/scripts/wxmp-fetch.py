@@ -37,7 +37,7 @@ REPOST_KEYWORDS = [
 # 影展征片类：只有标题里没有 24帧 自己的标记才算转载。
 # 「报名」不能进关键词——24帧 自己的「正式报名」是核心内容，曾被整批误杀。
 CALL_KEYWORDS = ["征片", "投稿", "招募"]
-OWN_MARKERS = ["24帧", "24 帧", "观影团", "放映", "路演"]
+OWN_MARKERS = ["24帧", "24 帧", "观影团", "放映", "路演", "在旷野相握"]
 
 # 取标题 / 发布时间 / 内容类型。时间有三处可能藏身，逐一试
 JS_META = r"""() => {
@@ -223,10 +223,6 @@ def build_md(items, title="", right=0):
         if it.get("d") is not None:
             kk = (it["d"], it.get("p"))
             col_right[kk] = max(col_right.get(kk, 0), it.get("x2", 0))
-    # 正文有内边距，文字右缘通常比容器右缘窄 10~20px。
-    # 拿容器宽度当「顶到右边界」的判据会永远不成立，整篇被当成手动换行切碎。
-    _xs = sorted(it.get("x2", 0) for it in items if it.get("k") == "t" and it.get("x2"))
-    text_right = _xs[int(len(_xs) * 0.95)] if len(_xs) > 20 else right
     lines, cur, prev_pk = [], None, None
     for it in items:
         # 横滑卡片组：换到另一张卡片就断行，卡片之间插分隔线
@@ -265,6 +261,17 @@ def build_md(items, title="", right=0):
             if len(ps) == 1 and ps[0][4] and len(ln["text"]) <= 80 and "**" not in ln["text"]:
                 ln["text"] = "[" + ln["text"].strip() + "](" + ps[0][4] + ")"
 
+    # 折行判定：看相邻几行的最大右缘。
+    # 正文有内边距、段落有缩进，用容器宽度（永远够不到）或全文统一右缘都会判错。
+    txt = [i for i, ln in enumerate(lines) if ln["k"] == "t"]
+    for pos, i in enumerate(txt):
+        ln = lines[i]
+        g = (ln.get("d"), ln.get("p"))
+        win = [lines[j] for j in txt[max(0, pos - 2):pos + 3]
+               if (lines[j].get("d"), lines[j].get("p")) == g]
+        local = max((w.get("x2", 0) for w in win), default=0)
+        ln["wrap"] = bool(local) and ln.get("x2", 0) >= local - 1.6 * ln["h"]
+
     # 行 → 段落
     blocks, buf, prev = [], [], None
     for ln in lines:
@@ -291,11 +298,7 @@ def build_md(items, title="", right=0):
             buf = []
         # 上一行顶到右边界 = 自动折行，直接续上；否则是作者手动换行。
         # 卡片组里的 x 坐标远超正文宽度，右边界判据无意义，一律按手动换行处理。
-        # 卡片内的折行判断用「本列内容的实际右边缘」，不是页面宽度
-        key_ = (prev.get("d"), prev.get("p")) if prev else None
-        ref = col_right.get(key_) or text_right or right
-        wrapped = (bool(ref) and prev is not None
-                   and prev.get("x2", 0) >= ref - 0.75 * prev["h"])
+        wrapped = bool(prev and prev.get("wrap"))
         if buf and wrapped:
             buf[-1] = buf[-1] + ln["text"]
         else:
@@ -381,12 +384,16 @@ def is_repost(title, content=""):
     2. 内容开头包含"来源："、"转自"等
     """
     # 检查标题
+    low = title.lower()
     for keyword in REPOST_KEYWORDS:
-        if keyword in title:
+        if keyword.lower() in low:
             return True
-    # 影展征片：24帧 自己办的不算转载
+    # 影展征片/招募：24帧 自己办的不算转载。
+    # 标题里常没有「24帧」三个字（例：「开放麦招募」「机构招募&志愿者招募」），
+    # 所以正文前 600 字也要看一眼，命中自家标记就放行。
     if any(k in title for k in CALL_KEYWORDS) and not any(m in title for m in OWN_MARKERS):
-        return True
+        if not any(m in (content or "") for m in OWN_MARKERS):
+            return True
 
     # 检查内容前 200 字符
     if content:

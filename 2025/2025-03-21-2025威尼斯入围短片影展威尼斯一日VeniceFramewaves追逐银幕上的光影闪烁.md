@@ -58,23 +58,18 @@ Framewaves 新二季展映——威尼斯一日 Venice Framewaves——聚焦202
 
 **2025年3月29日（周六）**
 
-**第一场14:00-15:32（93min）**
-休息时间20min 
-**第二场15:52-17:19（87min）**
-影展落幕
+**第一场14:00-15:32（93min）**休息时间20min 
+**第二场15:52-17:19（87min）**影展落幕
 
 **地址**
 
-三环内，地铁便利
-（报名后获取详细地址）
+三环内，地铁便利（报名后获取详细地址）
 
 **票价**
 
 单场￥59
 套票￥109
-- 套票附赠观影纪念场刊一本 -
-- 纪念场刊亦可现场购买（29元/本） -
-- 另有纪念帆布包现场出售（49元/只） -
+- 套票附赠观影纪念场刊一本 -- 纪念场刊亦可现场购买（29元/本） -- 另有纪念帆布包现场出售（49元/只） -
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyKpNR7hTDBJyFyOVnG1UlJcpXSfZaSkaRqWtpEDwwOgAYyfBa9nCV6r14s2swXWCAbncOicuJ1V56A/640?wx_fmt=png&from=appmsg)
 

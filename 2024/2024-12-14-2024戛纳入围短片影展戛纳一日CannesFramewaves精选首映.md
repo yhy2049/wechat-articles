@@ -12,8 +12,7 @@
 
 票务说明：
 - 本轮放映将随通票附赠票根一套、海报一张
-- 海报为随机四选一，对应影片：美丽的伤疤、我们对雕像的要
-求是它不会动、在角落跳舞、穿墙出窗
+- 海报为随机四选一，对应影片：美丽的伤疤、我们对雕像的要求是它不会动、在角落跳舞、穿墙出窗
 - 票根效果示意如下（请左右滑动查看）
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYztneASN0Xfsayx5M92NQsPLf4wrMibR5YB85Wpskurg6yEygTFiaVLp2Cg/640?wx_fmt=png&from=appmsg)
@@ -30,21 +29,11 @@
 
 **关于“戛纳一日 Cannes Framewaves”**
 
-像在戛纳一样，一天之内密集地接触到全球最具作者性的
-新片——这便是“戛纳一日 Cannes Framewaves”放映的策
-展初衷。共计22部短片、多城联映，这可能是戛纳短片新
-作首次以最快、最集中、覆盖最广的方式与国内的观众见
-面。
+像在戛纳一样，一天之内密集地接触到全球最具作者性的新片——这便是“戛纳一日 Cannes Framewaves”放映的策展初衷。共计22部短片、多城联映，这可能是戛纳短片新作首次以最快、最集中、覆盖最广的方式与国内的观众见面。
 
-“戛纳一日”的片单由入围今年戛纳电影节短片竞赛、电影
-基石单元、电影人双周（前导演双周）、影评人周的影片组
-成，涵盖真人、动画、纪录、实验等类型，既有对社会议
-题的关注与讨论，也有关于个体境遇和人生问题的讲述与
-思考。
+“戛纳一日”的片单由入围今年戛纳电影节短片竞赛、电影基石单元、电影人双周（前导演双周）、影评人周的影片组成，涵盖真人、动画、纪录、实验等类型，既有对社会议题的关注与讨论，也有关于个体境遇和人生问题的讲述与思考。
 
-在这场“戛纳一日 Cannes Framewaves”放映中，我们希望
-闪烁在每一帧的影像如流水起伏一般连接你我与创作者，
-在最纯粹的观影中感受光影世界的思想律动。
+在这场“戛纳一日 Cannes Framewaves”放映中，我们希望闪烁在每一帧的影像如流水起伏一般连接你我与创作者，在最纯粹的观影中感受光影世界的思想律动。
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYztDs0k2gjGNicoHEzUnn1oCSAA7t0SSWrwPNWZ6icSQgjL6g4ePOC5grbA/640?wx_fmt=png&from=appmsg)
 
@@ -86,8 +75,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_jpg/E8dLbmPckyKzyOWhZcCng6Jpvz4uo1y9QPIsxl9l0pLwDw6pUvr5OiaFKDUZcCr4NiaJHp7QdtXVFhKlwMSzc8pw/640?wx_fmt=jpeg&from=appmsg)
 
-扫码加好友拉你进影迷群一起交流
-*一经售出，概不退票，可转让
+扫码加好友拉你进影迷群一起交流*一经售出，概不退票，可转让
 *现场签到领取周边 
 *观影过程勿屏摄、勿吃东西 
 *片尾也是影片的一部分，请完全结束后再离场
