@@ -223,6 +223,10 @@ def build_md(items, title="", right=0):
         if it.get("d") is not None:
             kk = (it["d"], it.get("p"))
             col_right[kk] = max(col_right.get(kk, 0), it.get("x2", 0))
+    # 正文有内边距，文字右缘通常比容器右缘窄 10~20px。
+    # 拿容器宽度当「顶到右边界」的判据会永远不成立，整篇被当成手动换行切碎。
+    _xs = sorted(it.get("x2", 0) for it in items if it.get("k") == "t" and it.get("x2"))
+    text_right = _xs[int(len(_xs) * 0.95)] if len(_xs) > 20 else right
     lines, cur, prev_pk = [], None, None
     for it in items:
         # 横滑卡片组：换到另一张卡片就断行，卡片之间插分隔线
@@ -289,7 +293,7 @@ def build_md(items, title="", right=0):
         # 卡片组里的 x 坐标远超正文宽度，右边界判据无意义，一律按手动换行处理。
         # 卡片内的折行判断用「本列内容的实际右边缘」，不是页面宽度
         key_ = (prev.get("d"), prev.get("p")) if prev else None
-        ref = col_right.get(key_) or right
+        ref = col_right.get(key_) or text_right or right
         wrapped = (bool(ref) and prev is not None
                    and prev.get("x2", 0) >= ref - 0.75 * prev["h"])
         if buf and wrapped:
@@ -482,6 +486,20 @@ def main():
             md_body = strip_dup_h1(md_body, title)
             md_body = dedupe_images(md_body)
             n_img = len(re.findall(r"!\[\]\(https?://", md_body))
+
+            # 贴图类的配图在 #img_swiper 里懒渲染，偶尔整篇一张都没就位 → 重抓
+            for _ in range(2):
+                if meta.get("type") != "8" or n_img:
+                    break
+                print("  ↻ 贴图无配图，重试")
+                time.sleep(3)
+                if fetch(pg, url)[1]:
+                    break
+                lay = pg.evaluate(JS_LAYOUT) or {"items": [], "right": 0}
+                md_body = build_md(lay.get("items") or [], title, lay.get("right") or 0)
+                md_body = strip_dup_h1(md_body, title)
+                md_body = dedupe_images(md_body)
+                n_img = len(re.findall(r"!\[\]\(https?://", md_body))
 
             # 检测转载内容
             if is_repost(title, md_body):
