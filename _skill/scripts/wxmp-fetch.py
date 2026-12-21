@@ -187,7 +187,7 @@ CJK = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
 #   2) 「四川,19小时前,」——地点 + 相对时间（新号常见）
 FOOTER_RE = re.compile(
     r"^(?:收录于.{0,12})?[^，,]{1,8}[，,]\s*"
-    r"(?:\d{1,2}月\d{1,2}日|\d+\s*(?:分钟|小时|天)前|昨天|前天|刚刚)[，,]?$")
+    r"((?:\d{4}年)?\d{1,2}月\d{1,2}日|\d+\s*(?:分钟|小时|天)前|昨天|前天|刚刚)[，,]?$")
 
 
 def _join_inline(parts):
@@ -276,6 +276,14 @@ def build_md(items, title="", right=0):
         local = max((w.get("x2", 0) for w in win), default=0)
         ln["wrap"] = bool(local) and ln.get("x2", 0) >= local - 1.6 * ln["h"]
 
+    # 行距中位数：用来识别「比正常行距更大」的换段
+    dys = [lines[b]["y"] - lines[a]["y"]
+           for a, b in zip(txt, txt[1:])
+           if lines[a].get("d") == lines[b].get("d")
+           and lines[a].get("p") == lines[b].get("p")]
+    dys = sorted(d for d in dys if d > 0)
+    med_dy = dys[len(dys) // 2] if dys else 0
+
     # 行 → 段落
     blocks, buf, prev = [], [], None
     for ln in lines:
@@ -297,12 +305,22 @@ def build_md(items, title="", right=0):
                 blocks.append("![](" + ln["url"] + ")")
             prev = None
             continue
+        # 换段：字间距突然变大（行距比全篇中位数多 15% 以上）也是换段，
+        # 光看 0.45 行高不够——海报大标题和正文之间只多出几像素。
+        gap_big = False
         if prev is not None and ln["y"] - (prev["y"] + prev["h"]) > 0.45 * prev["h"]:
+            gap_big = True
+        if prev is not None and med_dy and (ln["y"] - prev["y"]) > med_dy * 1.15:
+            gap_big = True
+        if gap_big:
             blocks.append("\n".join(buf))
             buf = []
         # 上一行顶到右边界 = 自动折行，直接续上；否则是作者手动换行。
         # 卡片组里的 x 坐标远超正文宽度，右边界判据无意义，一律按手动换行处理。
-        wrapped = bool(prev and prev.get("wrap"))
+        # 自动折行只发生在同一字号的行之间；标题（大字号）后面接正文永远是另起一段
+        same_size = (prev is not None
+                     and abs(prev["h"] - ln["h"]) <= 0.25 * max(prev["h"], ln["h"], 1))
+        wrapped = bool(prev and prev.get("wrap") and same_size)
         if buf and wrapped:
             buf[-1] = buf[-1] + ln["text"]
         else:
@@ -458,6 +476,19 @@ def strip_dup_h1(md, title):
             if i < len(lines) and not lines[i].strip():
                 del lines[i]
             return "\n".join(lines)
+    # 没有 # 的情况：正文第一段以标题文字开头（海报大标题被当成正文），剥掉前缀
+    t = _norm_title(title)
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        body = re.sub(r"[*_`\s]", "", line)
+        # 剥完剩下的必须还是正文（≥20 字），否则说明标题本身就是正文，别删
+        if t and body.startswith(t) and len(body) - len(t) >= 20:
+            lines[i] = line.replace(line[:line.find(t) + len(t)] if t in line else "", "", 1).lstrip()
+            if not lines[i].strip():
+                del lines[i]
+            return "\n".join(lines)
+        break
     return md
 
 
