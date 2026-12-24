@@ -255,10 +255,11 @@ def main():
         print("\n（dry-run，未抓取未推送）")
         return 0
 
+    fetched = 0
     if urls:
         step(f"抓取 {len(urls)} 篇")
-        ok, bad, skipped = do_fetch(urls)
-        print(f"  成功 {ok} / 失败 {bad} / 跳过转载 {skipped}")
+        fetched, bad, skipped = do_fetch(urls)
+        print(f"  成功 {fetched} / 失败 {bad} / 跳过转载 {skipped}")
 
     step("刷新看板")
     do_dashboard()
@@ -273,8 +274,13 @@ def main():
     for o, c, p in imgs[:8]:
         print(f"    ⚠ 配图 {o}→{c}  {p}")
 
-    note = (f"同步 {time.strftime('%Y-%m-%d')}：新增 {len(todo)} 篇"
-            if todo else f"同步 {time.strftime('%Y-%m-%d')}：全量重抓")
+    # 提交说明只报真实归档数：未归档里常混着被过滤的转载
+    if fetched:
+        note = f"同步 {time.strftime('%Y-%m-%d')}：新增 {fetched} 篇"
+    elif todo:
+        note = f"同步 {time.strftime('%Y-%m-%d')}：无新增（{len(todo)} 条为转载/失败）"
+    else:
+        note = f"同步 {time.strftime('%Y-%m-%d')}：仅排版或看板更新"
     step("提交")
     changed = do_commit_push(note)
     if changed and not a.no_push:
