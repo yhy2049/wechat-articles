@@ -6,7 +6,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/yFvXg41XKCpk3rBrfdGRowWj4hR8oxkSskrs7RVIHUwiahiaeLqSMSA9mJno0wemtsJsM7khfXArpJPL5eLYKdtA/640?wx_fmt=png)
 
-“戛纳一日·精选”放映已在多城开启，**成都**将在**2024年12****月22日（星期日）加场**，放映地点：紧急入口·Emergency Drink，购票请点击此处
+“戛纳一日·精选”放映已在多城开启，**成都**将在**2024年12月22日（星期日）加场**，放映地点：紧急入口·Emergency Drink，购票请点击此处
 
 票务说明：
 - 本轮放映将随通票附赠票根一套、海报一张
@@ -39,7 +39,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/yFvXg41XKCpk3rBrfdGRowWj4hR8oxkSvoeZBe6Lc6DhSf4Ev7oKNmS5ibazYJzxP1bo9KbLvH2Se0x2hVhZEgg/640?wx_fmt=png)
 
-**第一场**
+**第一场**\
 **12.22 14:00-16:15**
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/yFvXg41XKCqERfLOjq4icicBEdvxUX3iacPHI2gBAghxdPPiaMyC18icZw2Kr2fMTnp9mUuWtkotFJtFAwjpSfJIGYg/640?wx_fmt=png)
@@ -54,7 +54,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/yFvXg41XKCpk3rBrfdGRowWj4hR8oxkSyGU3ISnO0j9gniasibzY6SIZQUw7onuAxTKJaOh5OSWfWAGO4YacAfiag/640?wx_fmt=png)
 
-**第二场**
+**第二场**\
 **12.22 16:45-18:40**
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/yFvXg41XKCqERfLOjq4icicBEdvxUX3iacPBnDzVibHmfsdMbEpQeabq2Nia5ujsewWvJKdyBuxZ9QicWUZkjBAeGhOQ/640?wx_fmt=png)
@@ -77,7 +77,6 @@
 
 扫码加好友拉你进影迷群一起交流
 
-*一经售出，概不退票，可转让
-*现场签到领取周边 
-*观影过程勿屏摄、勿吃东西 
+*一经售出，概不退票，可转让*现场签到领取周边 \
+*观影过程勿屏摄、勿吃东西 \
 *片尾也是影片的一部分，请完全结束后再离场

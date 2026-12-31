@@ -91,6 +91,28 @@ JS_LAYOUT = r"""() => {
       cols: rs.map((r, i) => ({x: r.left, w: r.width, i}))
     });
   });
+  // 滚动框（留言墙/内嵌长内容）：overflow-y:auto|scroll 且内容超出可视高度。
+  // 内容在容器内滚动，几何上会与正文交错（y 穿插），必须按 DOM 归属整体成组。
+  const scrollers = [];
+  const scrollerOf = new Map();
+  root.querySelectorAll('*').forEach(e => {
+    let cs;
+    try { cs = getComputedStyle(e); } catch (err) { return; }
+    const ov = cs.overflowY;
+    if (ov !== 'auto' && ov !== 'scroll') return;
+    if (e.scrollHeight <= e.clientHeight + 4) return;
+    if (!(e.textContent || '').trim()) return;
+    scrollerOf.set(e, scrollers.length);
+    scrollers.push(e);
+  });
+  const scrollDeckOf = el => {
+    let e = el;
+    while (e && e !== root) {
+      if (scrollerOf.has(e)) return scrollerOf.get(e);
+      e = e.parentElement;
+    }
+    return -1;
+  };
   const hrefOf = el => {
     try { const a = el.closest('a'); const h = a && a.getAttribute('href'); 
           return h && h.indexOf('http') === 0 ? h.split('#')[0] : ''; } catch (e) { return ''; }
@@ -115,7 +137,8 @@ JS_LAYOUT = r"""() => {
     // 单行文本节点：整段作为一个片段
     if (whole.height <= lh * 1.6) {
       items.push({k:'t', y: whole.top + window.scrollY, h: lh, x: whole.left,
-                  x2: whole.right, s: raw.replace(/\s+/g, ' '), b, u: hrefOf(par)});
+                  x2: whole.right, s: raw.replace(/\s+/g, ' '), b, u: hrefOf(par),
+                  sd: scrollDeckOf(par)});
       continue;
     }
     // 跨行文本节点：按块测量并二分细分到单行为止。
@@ -126,7 +149,8 @@ JS_LAYOUT = r"""() => {
       const box = rg.getBoundingClientRect();
       if (!box.height || !box.width) return;
       items.push({k:'t', y: box.top + window.scrollY, h: lh, x: box.left, x2: box.right,
-                  s: raw.slice(start, end).replace(/\s+/g, ' '), b, u: hrefOf(par)});
+                  s: raw.slice(start, end).replace(/\s+/g, ' '), b, u: hrefOf(par),
+                  sd: scrollDeckOf(par)});
     };
     const split = (start, end) => {
       if (end <= start) return;
@@ -146,7 +170,7 @@ JS_LAYOUT = r"""() => {
     const rect = img.getBoundingClientRect();
     if (!rect.height) return;
     items.push({k:'i', y: rect.top + window.scrollY, h: rect.height, x: rect.left,
-                s: u.split('#')[0], u: hrefOf(img)});
+                s: u.split('#')[0], u: hrefOf(img), sd: scrollDeckOf(img)});
   });
   // 贴图类文章的配图在 #img_swiper 轮播里，不在 #js_content 内。
   // 轮播图在页面顶部叠着渲染，按 y 排会跑到正文前面，统一排到最后。
@@ -169,6 +193,17 @@ JS_LAYOUT = r"""() => {
       it.d = di; it.p = p; it.cr = k.cols[p].x + k.cols[p].w;
       break;
     }
+  });
+  // 滚动框单独成组：按容器位置入列（组内仍按 y 排序），不与正文交错
+  items.forEach(it => {
+    if (it.d !== undefined) return;
+    const sd = it.sd;
+    if (sd === undefined || sd < 0) return;
+    const e = scrollers[sd];
+    const r = e.getBoundingClientRect();
+    const top = r.top + window.scrollY;
+    decks.push({top: top, bottom: top + r.height, cols: [{x: r.left, w: r.width, i: 0}]});
+    it.d = decks.length - 1; it.p = 0; it.cr = r.right;
   });
   const key = it => it.d === undefined
     ? [it.y, -1, it.y, it.x]
@@ -195,8 +230,18 @@ def _join_inline(parts):
 
     片段水平方向相接（上段右缘 ≈ 下段左缘）= 本来就是连续的，直接拼；
     中间有空隙（真的空格/标点）才按中西文规则补空格。
+
+    相邻的加粗片段合并成一个加粗段：微信一行里常把一句加粗话拆成好几个
+    <span>，逐个包 ** 会产出「**三周****年特别放映**」这种坏标记。
     """
-    out, prev_x2 = "", None
+    out = ""
+    prev_x2 = None
+    bold_open = False
+
+    def add(s):
+        nonlocal out
+        out += s
+
     for part in sorted(parts, key=lambda p: p[0]):
         x, x2, s, bold = part[0], part[1], part[2], part[3]
         if not s:
@@ -210,9 +255,22 @@ def _join_inline(parts):
         if bold and piece.strip():
             lead = " " if piece[:1].isspace() else ""
             tail = " " if piece[-1:].isspace() else ""
-            piece = lead + "**" + piece.strip() + "**" + tail
-        out += sep + piece
+            if not bold_open:
+                add(sep + lead + "**" + piece.strip())
+                bold_open = True
+            else:
+                add(sep + piece.strip())
+            if tail:
+                add("**" + tail)
+                bold_open = False
+        else:
+            if bold_open:
+                add("**")
+                bold_open = False
+            add(sep + piece)
         prev_x2 = x2
+    if bold_open:
+        add("**")
     out = re.sub(r"\*\*\s*\*\*", "", out)
     if out.count("**") % 2:          # 加粗标记不成对就整体去掉，别留半截
         out = out.replace("**", "")
@@ -271,18 +329,32 @@ def build_md(items, title="", right=0):
     for pos, i in enumerate(txt):
         ln = lines[i]
         g = (ln.get("d"), ln.get("p"))
+        # 窗口只取同字号的行：正文行旁边常有标题/图注/大字号段，
+        # 它们的右缘能把 local 撑大 100px，正文行就判不成折行、断句拼不回去。
         win = [lines[j] for j in txt[max(0, pos - 2):pos + 3]
-               if (lines[j].get("d"), lines[j].get("p")) == g]
+               if (lines[j].get("d"), lines[j].get("p")) == g
+               and abs(lines[j]["h"] - ln["h"]) <= 0.25 * max(lines[j]["h"], ln["h"], 1)]
         local = max((w.get("x2", 0) for w in win), default=0)
         ln["wrap"] = bool(local) and ln.get("x2", 0) >= local - 1.6 * ln["h"]
 
-    # 行距中位数：用来识别「比正常行距更大」的换段
-    dys = [lines[b]["y"] - lines[a]["y"]
-           for a, b in zip(txt, txt[1:])
-           if lines[a].get("d") == lines[b].get("d")
-           and lines[a].get("p") == lines[b].get("p")]
-    dys = sorted(d for d in dys if d > 0)
-    med_dy = dys[len(dys) // 2] if dys else 0
+    # 行距中位数：用来识别「比正常行距更大」的换段。
+    # 按字号分组统计——混排的小字号（留言/注释/图注）会把全篇中位数带偏，
+    # 正文行距（25.6）与留言（16）一比就全被误判成换段。
+    dys = {}
+    for a, b in zip(txt, txt[1:]):
+        la, lb = lines[a], lines[b]
+        if la.get("d") != lb.get("d") or la.get("p") != lb.get("p"):
+            continue
+        if abs(la["h"] - lb["h"]) > 0.25 * max(la["h"], lb["h"], 1):
+            continue
+        d = lb["y"] - la["y"]
+        if d <= 0:
+            continue
+        dys.setdefault(round(la["h"], 1), []).append(d)
+    med_dy = {}
+    for k, v in dys.items():
+        v.sort()
+        med_dy[k] = v[len(v) // 2]
 
     # 行 → 段落
     blocks, buf, prev = [], [], None
@@ -310,7 +382,8 @@ def build_md(items, title="", right=0):
         gap_big = False
         if prev is not None and ln["y"] - (prev["y"] + prev["h"]) > 0.45 * prev["h"]:
             gap_big = True
-        if prev is not None and med_dy and (ln["y"] - prev["y"]) > med_dy * 1.15:
+        med = med_dy.get(round(prev["h"], 1), 0) if prev is not None else 0
+        if prev is not None and med and (ln["y"] - prev["y"]) > med * 1.15:
             gap_big = True
         if gap_big:
             blocks.append("\n".join(buf))
@@ -322,7 +395,12 @@ def build_md(items, title="", right=0):
                      and abs(prev["h"] - ln["h"]) <= 0.25 * max(prev["h"], ln["h"], 1))
         wrapped = bool(prev and prev.get("wrap") and same_size)
         if buf and wrapped:
-            buf[-1] = buf[-1] + ln["text"]
+            # 自动折行拼回一行时，上一行结尾与下一行开头都是加粗标记 → 合并成一段
+            if buf[-1].endswith("**") and ln["text"].startswith("**"):
+                joined = buf[-1][:-2] + ln["text"][2:]
+            else:
+                joined = buf[-1] + ln["text"]
+            buf[-1] = joined
         else:
             buf.append(ln["text"])
         prev = ln
@@ -362,6 +440,24 @@ def build_md(items, title="", right=0):
                     blocks.pop(i)
             break
 
+    # 段内手动换行：行尾加反斜杠（Markdown 硬换行），渲染不变、内容不变，
+    # 但让「手动换行」和「自动折行误断」在文件里可以区分，校验不再误报。
+    SPECIAL = ("|", "-", ">", "#", "!", "```", "<")
+    def _special(s):
+        s = s.strip()
+        return s.startswith(SPECIAL)
+    marked = []
+    for b in blocks:
+        ls = b.split("\n")
+        if len(ls) < 2:
+            marked.append(b)
+            continue
+        for i, l in enumerate(ls[:-1]):
+            if _special(l) or _special(ls[i + 1]):
+                continue
+            ls[i] = l + "\\"
+        marked.append("\n".join(ls))
+    blocks = marked
     return "\n\n".join(blocks)
 
 

@@ -26,7 +26,8 @@ ARTICLES = os.path.expanduser("~/Library/Caches/wxmp/articles.json")
 
 YEAR_DIRS = ["2022", "2023", "2024", "2025", "2026"]
 LINK_RE = re.compile(r"https://mp\.weixin\.qq\.com/s/[A-Za-z0-9_-]+")
-PUNCT = "。！？；：，、」』）…—!?;:,.)】》"
+PUNCT = "。！？；：，、」』）…—!?;:,.)】》”’"
+LABEL = re.compile(r"^[\u4e00-\u9fffA-Za-z0-9（）()/\s]{1,10}[:：|]")
 
 
 ENGINE = os.path.join(SCRIPTS, "wxmp-fetch.py")
@@ -74,6 +75,7 @@ def plain_text(md):
     md = re.sub(r"\[!\[\]\([^)]*\)\]\([^)]*\)", "", md)
     md = re.sub(r"!\[\]\([^)]*\)", "", md)
     md = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    md = re.sub(r"\\\n", "", md)
     return re.sub(r"\s+", "", md)
 
 
@@ -128,11 +130,12 @@ def diff(list_arts, idx):
     return new
 
 
-def do_fetch(urls, batch=5):
+def do_fetch(urls, batch=5, force=False):
     ok = bad = skipped = 0
     for i in range(0, len(urls), batch):
         chunk = urls[i:i + batch]
-        r = run([PY, os.path.join(SCRIPTS, "wxmp-fetch.py")] + chunk)
+        cmd = [PY, os.path.join(SCRIPTS, "wxmp-fetch.py")] + (["--force"] if force else []) + chunk
+        r = run(cmd)
         ok += r.stdout.count("✅")
         bad += r.stdout.count("❌")
         skipped += r.stdout.count("⏭")
@@ -176,6 +179,15 @@ def count_broken_lines(idx):
                 if a.startswith(("!", "#", ">", "|", "-")) or b.startswith(("!", "#", ">", "|", "-")):
                     continue
                 if a[-1] not in PUNCT and re.match(r"[\u4e00-\u9fff]", b[0]):
+                    # 以下都是公众号里合法的主动换行，不是排版误断，跳过
+                    if a.endswith("\\"):       # 行尾反斜杠 = 原文手动换行，不是误断
+                        continue
+                    if a.endswith("**"):        # 整行加粗的小标题/标签
+                        continue
+                    if len(a) < 20:             # 短行：片单字段、署名、诗句
+                        continue
+                    if LABEL.match(a) or LABEL.match(b):  # 字段行（导演：… / 类型：…）
+                        continue
                     n += 1
     return n
 
@@ -258,7 +270,7 @@ def main():
     fetched = 0
     if urls:
         step(f"抓取 {len(urls)} 篇")
-        fetched, bad, skipped = do_fetch(urls)
+        fetched, bad, skipped = do_fetch(urls, force=a.refetch_all)
         print(f"  成功 {fetched} / 失败 {bad} / 跳过转载 {skipped}")
 
     step("刷新看板")

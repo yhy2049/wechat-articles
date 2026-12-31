@@ -6,7 +6,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYzta9MZuwsfCxHoQIdCjTJAVo7MmZRm1hZgTvgy1LIxEpia1Ab3cu4Utqw/640?wx_fmt=png&from=appmsg)
 
-今年8月起，“戛纳一日 Cannes Framewaves”开启全国联映，十余部今年戛纳电影节的入围短片已与19个城市的观众见面。第一阶段放映结束后，“戛纳一日”将以“精选放映”的形式开启第二阶段的放映，首轮放映将在2024年12月21日（星期六）开启，排片两场，第一场排片5部（部分城市为6部），精选自此前放映中的高口碑影片，第二场排片7部，由**2024年戛纳短片金棕榈**领衔，多数为**亚洲首****映**。
+今年8月起，“戛纳一日 Cannes Framewaves”开启全国联映，十余部今年戛纳电影节的入围短片已与19个城市的观众见面。第一阶段放映结束后，“戛纳一日”将以“精选放映”的形式开启第二阶段的放映，首轮放映将在2024年12月21日（星期六）开启，排片两场，第一场排片5部（部分城市为6部），精选自此前放映中的高口碑影片，第二场排片7部，由**2024年戛纳短片金棕榈**领衔，多数为**亚洲首映**。
 
 **购票请点击此处**
 
@@ -39,7 +39,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYzteC2qJDyBOen4ehzLicksEKuEm1jGWRiaxvtWxvw7P23per6EnK6oe0YA/640?wx_fmt=png&from=appmsg)
 
-**第一场·精选重映**
+**第一场·精选重映**\
 **12.21 14:00-16:15**
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYztfuuOuHSbeA2ZdSUBc3l06jrpQfvqRcEGJVrsqXTJP1lXJHF68gHt0Q/640?wx_fmt=png&from=appmsg)
@@ -54,7 +54,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYztAlukKCBIu9TibR03dUaaUnVPdCWU1ocHdnPHrTI48nI2zGibC4Ap2cMA/640?wx_fmt=png&from=appmsg)
 
-**第二场·首映**
+**第二场·首映**\
 **12.21 16:45-18:40**
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIn6H8DaMNF9pN2Ta8JdYztoSohKfJQjdeLgTU5certRJu2VHN3XFic8xDGysrlibQK8DmTLBmGuLxQ/640?wx_fmt=png&from=appmsg)
@@ -75,7 +75,7 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_jpg/E8dLbmPckyKzyOWhZcCng6Jpvz4uo1y9QPIsxl9l0pLwDw6pUvr5OiaFKDUZcCr4NiaJHp7QdtXVFhKlwMSzc8pw/640?wx_fmt=jpeg&from=appmsg)
 
-扫码加好友拉你进影迷群一起交流*一经售出，概不退票，可转让
-*现场签到领取周边 
-*观影过程勿屏摄、勿吃东西 
+扫码加好友拉你进影迷群一起交流\
+*一经售出，概不退票，可转让*现场签到领取周边 \
+*观影过程勿屏摄、勿吃东西 \
 *片尾也是影片的一部分，请完全结束后再离场

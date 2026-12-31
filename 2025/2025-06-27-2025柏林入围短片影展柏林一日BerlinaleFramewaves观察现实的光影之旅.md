@@ -8,22 +8,22 @@
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIK9UibTDRnph7TgLickxMblibB2adG5Vd6Caa8t94iaAowT5YAIAvKiaJmC4ylULroibPfiakziaRXT6VPDg/640?wx_fmt=png&from=appmsg)
 
-**成都**
+**成都**\
 **2025年7月6日 星期日**
 
-第一场
-14:00-16:00
-第二场
+第一场\
+14:00-16:00\
+第二场\
 16:30-18:20
 
 东三环附近，交通便利*购票后进群获取放映地址
 
 **购票请点击此处**
 
-**票务说明**
-单场 49元
-两场 89元
-套票 119元
+**票务说明**\
+单场 49元\
+两场 89元\
+套票 119元\
 *套票限量，每张套票均含纪念场刊（非卖品）一本
 
 ![](https://mmbiz.qpic.cn/mmbiz_png/E8dLbmPckyIK9UibTDRnph7TgLickxMblibR6h7icelQKqkNtowibjicIryu9W79D5D6QgHtIAHpbMxpYxa5jTomBLSw/640?wx_fmt=png&from=appmsg)
