@@ -6,7 +6,7 @@
     python3 _skill/scripts/sync.py --dry-run        # 只报告，不抓不推
     python3 _skill/scripts/sync.py --no-push        # 做到本地提交为止
     python3 _skill/scripts/sync.py --refetch-all    # 全量重抓（改过排版引擎时才用）
-    python3 _skill/scripts/sync.py --verify-only    # 只跑校验，不联网
+    python3 _skill/scripts/sync.py --verify-only    # 只跑校验（疑似已删除会联网确认）
 
 设计原则：把「判断」和「校验」写进脚本，人只读最后那几行结论。
 """
@@ -130,19 +130,157 @@ def diff(list_arts, idx):
     return new
 
 
+REMOVALS = os.path.join(ARCH, "_meta", "removals.md")
+
+
+def _parse_gone(stdout):
+    """从 wxmp-fetch.py 的输出里抽出「已删除」条目：[(url, reason)]"""
+    gone, lines = [], stdout.splitlines()
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if not s.startswith("⏭ 已删除"):
+            continue
+        parts = s.split(None, 2)
+        url = parts[2].strip() if len(parts) > 2 else ""
+        reason = ""
+        if i + 1 < len(lines):
+            nxt = lines[i + 1].strip()
+            if nxt.startswith("已删除(") and nxt.endswith(")"):
+                reason = nxt[len("已删除("):-1]
+        if url:
+            gone.append((url, reason))
+    return gone
+
+
 def do_fetch(urls, batch=5, force=False):
+    """抓取一批 URL。返回 (成功, 失败, 跳过转载, gone 列表)。
+
+    gone 只收「页面明确说内容已删除/违规」的条目，由清理步骤决定是否移除存档。
+    """
     ok = bad = skipped = 0
+    gone = []
     for i in range(0, len(urls), batch):
         chunk = urls[i:i + batch]
         cmd = [PY, os.path.join(SCRIPTS, "wxmp-fetch.py")] + (["--force"] if force else []) + chunk
         r = run(cmd)
         ok += r.stdout.count("✅")
         bad += r.stdout.count("❌")
-        skipped += r.stdout.count("⏭")
+        # ⏭ 有两种：跳过转载 / 已删除，分开计数
+        skipped += sum(1 for l in r.stdout.splitlines()
+                       if l.strip().startswith("⏭") and not l.strip().startswith("⏭ 已删除"))
+        gone += _parse_gone(r.stdout)
         for line in r.stdout.splitlines():
             if line.startswith(("❌", "⏭")):
                 print("  " + line.strip())
-    return ok, bad, skipped
+    return ok, bad, skipped, gone
+
+
+def _gone_reason(reason):
+    """把抓取端的删除原因翻成移除记录里的一句话"""
+    s = reason or ""
+    if "违规" in s:
+        return "公众号官方删除（违规无法查看）"
+    if "发布者删除" in s:
+        return "作者删除（该内容已被发布者删除）"
+    return f"公众号已删除（{s or '未知原因'}）"
+
+
+def _md_cell(s):
+    return (s or "").replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _removal_rows(text):
+    """移除记录表里已有的行（去掉表头和分隔行）"""
+    rows, in_tbl = [], False
+    for line in text.splitlines():
+        if line.startswith("## 移除记录"):
+            in_tbl = True
+            continue
+        if in_tbl and line.startswith("## "):
+            break
+        if in_tbl and line.startswith("|"):
+            cells = line.split("|")
+            if len(cells) > 1 and cells[1].strip() == "日期":
+                continue
+            if line.startswith("|---") or line.startswith("| ---"):
+                continue
+            rows.append(line)
+    return rows
+
+
+def _refresh_removal_stats(text):
+    """按实际文件重算 removals.md 的统计段，避免数字和文件对不上"""
+    rows = len(_removal_rows(text))
+    year_md = sum(len([f for f in os.listdir(os.path.join(ARCH, y))
+                       if f.endswith(".md")])
+                  for y in YEAR_DIRS if os.path.isdir(os.path.join(ARCH, y)))
+    site_md = site_html = 0
+    site_root = os.path.join(ARCH, ".github-pages", "articles")
+    if os.path.isdir(site_root):
+        for _r, _d, fs in os.walk(site_root):
+            site_md += sum(1 for f in fs if f.endswith(".md"))
+            site_html += sum(1 for f in fs if f.endswith(".html"))
+    text = re.sub(r"^- 总移除：.*$", f"- 总移除：{rows} 篇", text, flags=re.M)
+    text = re.sub(r"^- 年份目录当前：.*$", f"- 年份目录当前：{year_md} 篇", text, flags=re.M)
+    text = re.sub(r"^- \.github-pages 当前：.*$",
+                  f"- .github-pages 当前：{site_md} 篇 md + {site_html} 篇 html", text, flags=re.M)
+    return text
+
+
+def do_cleanup(gone, idx):
+    """清理页面已明确删除的文章：删存档 .md + 追加 removals.md 记录。返回移除篇数。
+
+    只处理 gone（页面明确说明已删除）且存档里按 URL 能匹配到的文件；
+    普通失败（超时/网络/登录）不会进这里。
+    """
+    if not gone:
+        return 0
+    rows, removed = [], 0
+    for url, reason in gone:
+        for p in idx.get(url, []):
+            if not p.endswith(".md") or not os.path.exists(p):
+                continue
+            with open(p, encoding="utf-8", errors="ignore") as fh:
+                text = fh.read()
+            m = re.search(r"^#\s+(.+?)\s*$", text, re.M)
+            title = m.group(1).strip() if m else os.path.splitext(os.path.basename(p))[0]
+            dm = re.match(r"(\d{4}-\d{2}-\d{2})", os.path.basename(p))
+            date = dm.group(1) if dm else time.strftime("%Y-%m-%d")
+            try:
+                os.remove(p)
+            except OSError as e:
+                print(f"  ⚠ 删除失败 {p}：{e}")
+                continue
+            removed += 1
+            rows.append((date, title, _gone_reason(reason)))
+    if not rows or not os.path.exists(REMOVALS):
+        return removed
+    with open(REMOVALS, encoding="utf-8") as fh:
+        text = fh.read()
+    existing = "\n".join(_removal_rows(text))
+    stamp = time.strftime("%Y-%m-%d")
+    new_rows = []
+    for date, title, reason in rows:
+        # 同一条（日期+标题）已在表里就不重复追加
+        if f"| {date} | {_md_cell(title)} |" in existing:
+            continue
+        new_rows.append(f"| {date} | {_md_cell(title)} | {_md_cell(reason)} | {stamp} |")
+    if new_rows:
+        # 追加到「移除记录」表末尾（插在「## 统计」之前）
+        out, inserted = [], False
+        for line in text.splitlines():
+            if not inserted and line.startswith("## 统计"):
+                out.extend(new_rows)
+                out.append("")
+                inserted = True
+            out.append(line)
+        if not inserted:
+            out.extend(new_rows)
+        text = "\n".join(out) + ("\n" if text.endswith("\n") else "")
+    text = _refresh_removal_stats(text)
+    with open(REMOVALS, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return removed
 
 
 def verify(idx, changed=None):
@@ -164,6 +302,92 @@ def verify(idx, changed=None):
         if oi >= 2 and ci < oi:
             img_loss.append((oi, ci, rel))
     return drop, img_loss
+
+
+def check_deleted(idx):
+    """检查存档里有没有已删除的文章。
+
+    以页面返回为准，不看后台列表：
+      - 转载跳过、抓取失败都是已知合法情况，归档里本就不该有它们的 URL。
+      - 列表里的 tempkey 长链和存档短链不是同一个 URL，不能拿 URL 比对判删除。
+    只对"列表里查不到对应短链"的存档做页面确认，减少请求量；
+    判定只认 fetch() 的 gone 信号，网络错误/超时绝不算删除。
+
+    返回 (疑似已删除, 链接已变更)：
+      疑似已删除 —— 页面明确说明已删除/违规；
+      链接已变更 —— 页面还在，但后台列表里同标题的链接变了（已重发）。
+    """
+    try:
+        arts = load_list()
+    except Exception:
+        # 列表文件缺失/损坏：不误报，直接返回空
+        return [], []
+    if not arts:
+        return [], []
+
+    # 短链集合：URL 仍在后台列表 → 正常，跳过页面确认
+    listed = set()
+    for a in arts:
+        m = LINK_RE.search(a.get("link", "") or "")
+        if m:
+            listed.add(m.group(0))
+
+    # 同标题（去标点空格）用于区分"已重发、链接变了"
+    def norm(s):
+        return re.sub(r"[\s「」《》\|｜·，。！？、：:;；（）()【】]", "", s or "")
+
+    titles = set()
+    for a in arts:
+        t = norm(a.get("title", ""))
+        if t:
+            titles.add(t)
+
+    def read_title(p):
+        try:
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                m = re.search(r"^#\s+(.+)$", f.read(), re.M)
+            return m.group(1).strip() if m else ""
+        except Exception:
+            return ""
+
+    to_check = [(u, ps) for u, ps in idx.items() if u not in listed]
+    if not to_check:
+        return [], []
+
+    # 延迟导入 fetch 的 gone 判定，保持 --verify-only 的只读性质
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "wxmp_fetch", os.path.join(SCRIPTS, "wxmp-fetch.py"))
+        fetch_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fetch_mod)
+    except Exception:
+        fetch_mod = None
+    if fetch_mod is None:
+        return [], []
+
+    suspects, changed = [], []
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True, args=["--no-sandbox"])
+            pg = b.new_page(user_agent=fetch_mod.UA,
+                            viewport={"width": 430, "height": 950}, locale="zh-CN")
+            for u, ps in to_check:
+                try:
+                    res = fetch_mod.fetch(pg, u)
+                    html, err, gone = res if len(res) == 3 else (None, res[1] if len(res) > 1 else "", False)
+                except Exception:
+                    html, err, gone = None, "异常", False
+                if gone:
+                    suspects.append((u, ps, err))
+                elif norm(read_title(ps[0])) in titles:
+                    changed.append((u, ps, "链接已变更"))
+            pg.close()
+            b.close()
+    except Exception:
+        pass
+    return suspects, changed
 
 
 def count_broken_lines(idx):
@@ -240,9 +464,15 @@ def main():
     if a.verify_only:
         step("校验")
         drop, imgs = verify(idx)
-        print(f"  正文缩水 {len(drop)} 篇 / 配图减少 {len(imgs)} 篇 / 疑似误断行 {count_broken_lines(idx)} 处")
+        gone_list, changed_list = check_deleted(idx)
+        print(f"  正文缩水 {len(drop)} 篇 / 配图减少 {len(imgs)} 篇 / 疑似误断行 {count_broken_lines(idx)} 处"
+              f" / 疑似已删除 {len(gone_list)} 篇")
         for b, c, p in drop[:8]:
             print(f"    缩水 {b}→{c}  {p}")
+        for u, ps, reason in gone_list[:8]:
+            print(f"    疑似已删除  {os.path.basename(ps[0])}  {reason}")
+        for u, ps, reason in changed_list[:8]:
+            print(f"    {reason}  {os.path.basename(ps[0])}")
         return 0
 
     step("拉后台列表")
@@ -268,10 +498,21 @@ def main():
         return 0
 
     fetched = 0
+    gone = []
     if urls:
         step(f"抓取 {len(urls)} 篇")
-        fetched, bad, skipped = do_fetch(urls, force=a.refetch_all)
-        print(f"  成功 {fetched} / 失败 {bad} / 跳过转载 {skipped}")
+        fetched, bad, skipped, gone = do_fetch(urls, force=a.refetch_all)
+        print(f"  成功 {fetched} / 失败 {bad} / 跳过转载 {skipped}"
+              + (f" / 已删除 {len(gone)}" if gone else ""))
+
+    step("清理")
+    removed = do_cleanup(gone, idx)
+    if gone:
+        print(f"  页面明确已删除 {len(gone)} 篇，已移除 {removed} 篇失效文章")
+    else:
+        print("  无失效文章")
+    if removed:
+        idx = archive_index()
 
     step("刷新看板")
     do_dashboard()
@@ -293,6 +534,8 @@ def main():
         note = f"同步 {time.strftime('%Y-%m-%d')}：无新增（{len(todo)} 条为转载/失败）"
     else:
         note = f"同步 {time.strftime('%Y-%m-%d')}：仅排版或看板更新"
+    if removed:
+        note += f"，移除失效 {removed} 篇"
     step("提交")
     changed = do_commit_push(note)
     if changed and not a.no_push:

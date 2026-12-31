@@ -27,6 +27,14 @@ ARCH = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
       "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40")
 BLOCKED = ("环境异常", "请在微信客户端打开", "参数错误", "去验证", "安全验证")
+# 页面明确说明内容已不存在/被删除（官方删除、违规、作者删除）。
+# 只认这些强信号：登录失效、超时、网络错误绝不算删除，否则会误删存档。
+GONE_MARKERS = (
+    "该内容已被发布者删除",
+    "此内容因违规无法查看",
+    "内容已删除",
+    "已删除",
+)
 BAD_CHARS = set('「」『』【】《》〈〉（）()[]·—–―…、，。！!？?：:;；·,.|\\/<>?:*"\'‘’“”~`#@$%^&=_+-｜／＼－　')
 
 # 转载关键词（用于过滤非原创内容）
@@ -462,10 +470,18 @@ def build_md(items, title="", right=0):
 
 
 def fetch(pg, url):
-    """返回 (html, err)。err 非空 = 降级页/失败，调用方退避重试"""
-    pg.goto(url, wait_until="domcontentloaded", timeout=90000)
+    """返回 (html, err, gone)。
+
+    gone=True 仅当页面明确说明内容已不存在/被删除（官方删除、违规、作者删除）。
+    网络错误、超时、登录失效都算普通失败，绝不能判成删除，否则会误删存档。
+    """
     try:
-        pg.wait_for_selector("#js_content", timeout=20000)
+        pg.goto(url, wait_until="domcontentloaded", timeout=90000)
+    except Exception as e:
+        return None, f"打开超时/网络错误({type(e).__name__})", False
+    # 正文在（正常文章）就不用等；不在多半是降级页/已删页，短等后继续
+    try:
+        pg.wait_for_selector("#js_content", timeout=8000)
     except Exception:
         pass
     # 分段滚到底再滚一遍：正文长图/折叠段是懒加载的，
@@ -485,13 +501,22 @@ def fetch(pg, url):
         time.sleep(0.8)
     except Exception:
         pass
-    h = pg.content()
+    try:
+        h = pg.content()
+        body_text = pg.evaluate("() => document.body ? document.body.innerText : ''")
+    except Exception as e:
+        return None, f"读取页面失败({type(e).__name__})", False
+    # 已删除判定：只认页面正文里的强信号，且正文确实不在（js_content 缺失）。
+    # 正文在就永远不算删除——正文里出现「已删除」字样的正常文章不能被误判。
+    hit = [k for k in GONE_MARKERS if k in (body_text or "")]
+    if hit and "js_content" not in h:
+        return None, f"已删除({hit[0]})", True
     bad = [k for k in BLOCKED if k in h]
     if bad:
-        return None, f"降级页({bad[0]})"
+        return None, f"降级页({bad[0]})", False
     if "js_content" not in h:
-        return None, "正文缺失"
-    return h, ""
+        return None, "正文缺失", False
+    return h, "", False
 
 
 def is_repost(title, content=""):
@@ -595,22 +620,29 @@ def main():
     ap.add_argument("--force", action="store_true", help="同名文件已存在时直接覆盖（重抓修排版用）")
     a = ap.parse_args()
 
-    ok = 0
+    ok = gone_n = 0
     with sync_playwright() as p:
         b = p.chromium.launch(headless=True, args=["--no-sandbox"])
         pg = b.new_page(user_agent=UA, viewport={"width": 430, "height": 950}, locale="zh-CN")
 
         for url in a.urls:
             html = err = None
+            gone = False
             for attempt in range(1, 4):
-                html, err = fetch(pg, url)
+                html, err, gone = fetch(pg, url)
                 if not err:
                     break
+                if gone:
+                    break            # 已删除是确定结论，不退避重试
                 print(f"  ↻ {err}，{attempt}/3 退避重试")
                 time.sleep(6 * attempt)
 
             if html is None:
-                print(f"❌ 失败 {url[:70]}\n   {err}")
+                if gone:
+                    print(f"⏭ 已删除 {url[:70]}\n   {err}")
+                    gone_n += 1
+                else:
+                    print(f"❌ 失败 {url[:70]}\n   {err}")
                 continue
 
             meta = pg.evaluate(JS_META)
@@ -677,8 +709,8 @@ def main():
         pg.close()
         b.close()
 
-    print(f"\n成功 {ok}/{len(a.urls)} 篇")
-    return 0 if ok == len(a.urls) else 1
+    print(f"\n成功 {ok}/{len(a.urls)} 篇" + (f" / 已删除 {gone_n} 篇" if gone_n else ""))
+    return 0 if ok + gone_n == len(a.urls) else 1
 
 
 if __name__ == "__main__":
